@@ -2,7 +2,6 @@ const Path = require('path')
 const Module = require('module')
 const Sequelize = require('sequelize')
 const express = require('express')
-const querystring = require('querystring')
 const http = require('http')
 const util = require('util')
 const fs = require('./libs/fsExtra')
@@ -16,7 +15,7 @@ const is = require('./libs/requestIp/isJs')
 const fileUtils = require('./utils/fileUtils')
 const { sweepUploadTempFiles } = require('./utils/fileUploadMiddleware')
 const { toNumber } = require('./utils/index')
-const { getRequestOrigin } = require('./utils/requestUtils')
+const { getRequestOrigin, parseQueryString } = require('./utils/requestUtils')
 const Logger = require('./Logger')
 
 const Auth = require('./Auth')
@@ -306,18 +305,7 @@ class Server {
     await this.init()
 
     const app = express()
-    // Keep query values as strings. If a key is repeated, use the first value.
-    app.set('query parser', (str) => {
-      // https://nodejs.org/api/querystring.html#querystringparsestr-sep-eq-options
-      const query = querystring.parse(str)
-      // If a key is repeated, use the first value
-      for (const key of Object.keys(query)) {
-        if (Array.isArray(query[key])) {
-          query[key] = query[key][0]
-        }
-      }
-      return query
-    })
+    app.set('query parser', parseQueryString)
 
     app.use((req, res, next) => {
       if (!global.ServerSettings.allowIframe) {
