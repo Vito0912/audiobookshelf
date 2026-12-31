@@ -34,6 +34,7 @@ jobs:
                     timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) {
                       nodes {
                         ... on ClosedEvent {
+                          actor { login }
                           closer {
                             __typename
                             ... on PullRequest {
@@ -49,20 +50,33 @@ jobs:
                 }
               }
             `, { owner, repo, number: issue_number })
-            const pull = repository.issue.timelineItems.nodes[0]?.closer
+            const closeEvent = repository.issue.timelineItems.nodes[0]
+            const pull = closeEvent?.closer
 
-            // Manual closures and PRs from other repositories do not add a release label.
-            if (pull?.__typename !== 'PullRequest' || !pull.mergedAt ||
-                pull.repository.nameWithOwner.toLowerCase() !== `${owner}/${repo}`.toLowerCase()) {
-              core.info('Issue was not closed by a merged PR in this repository')
-              return
+            if (pull?.__typename === 'PullRequest' && pull.mergedAt &&
+                pull.repository.nameWithOwner.toLowerCase() === `${owner}/${repo}`.toLowerCase()) {
+              await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['awaiting release'] })
+              core.info(`Added awaiting release because PR #${pull.number} closed this issue`)
+            } else {
+              // Trusted manual closures complete triage without marking the issue for release.
+              const username = closeEvent?.actor?.login
+              if (!username) {
+                core.info('Keeping needs-triage because the closer could not be identified')
+                return
+              }
+              if (username !== 'github-actions[bot]') {
+                const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({ owner, repo, username })
+                if (!['triage', 'write', 'maintain', 'admin'].includes(access.permission) &&
+                    !['triage', 'write', 'maintain', 'admin'].includes(access.role_name)) {
+                  core.info(`Keeping needs-triage because ${username} does not have triage access or higher`)
+                  return
+                }
+              }
             }
 
-            await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['awaiting release'] })
-            // Keep triage required unless a merged PR resolved the issue and the release label was added.
             try {
               await github.rest.issues.removeLabel({ owner, repo, issue_number, name: 'needs-triage' })
             } catch (error) {
               if (error.status !== 404) throw error
             }
-            core.info(`Added awaiting release because PR #${pull.number} closed this issue`)
+            core.info('Removed needs-triage')
