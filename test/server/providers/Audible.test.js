@@ -62,9 +62,12 @@ describe('Audible', () => {
       expect(result.explicit).to.equal(false)
     })
 
-    it('should set explicit to false when is_adult_product is not present', () => {
-      const result = audible.cleanResult({ ...baseItem })
-      expect(result.explicit).to.equal(false)
+    it('omits the explicit flag from match responses when Audible supplies no rating', () => {
+      for (const item of [baseItem, { ...baseItem, is_adult_product: null }]) {
+        const result = audible.cleanResult(item)
+        expect(result.explicit).to.be.undefined
+        expect(JSON.parse(JSON.stringify(result))).not.to.have.property('explicit')
+      }
     })
   })
 

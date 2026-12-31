@@ -187,7 +187,7 @@ class Audible {
       region,
       rating: item.rating?.overall_distribution?.average_rating ?? null,
       abridged: item.format_type === 'abridged',
-      explicit: !!item.is_adult_product
+      explicit: typeof item.is_adult_product === 'boolean' ? item.is_adult_product : undefined
     }
   }
 
