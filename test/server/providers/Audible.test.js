@@ -99,7 +99,7 @@ describe('Audible', () => {
       const [url, options] = get.firstCall.args
       expect(url).to.equal(base + 'catalog/products')
       expect(options.headers['User-Agent']).to.match(/^audiobookshelf\//)
-      expect(options.params.response_groups).to.equal('media,product_details,product_extended_attrs,rating,series,category_ladders')
+      expect(options.params.response_groups).to.equal('media,product_details,product_extended_attrs,rating,series,category_ladders,relationships')
       expect(options.params.image_sizes).to.equal('3200')
 
       expect(results[0]).to.deep.include({
@@ -117,7 +117,83 @@ describe('Audible', () => {
       expect(get.secondCall.args[1].params.image_sizes).to.equal('3200')
     })
 
+    describe('podcast episodes', () => {
+      const show = { asin: 'B08JJPGGTZ', content_delivery_type: 'PodcastParent', title: 'The Magnus Archives' }
+      const season = { asin: 'B08JJ4Z9KY', content_delivery_type: 'PodcastSeason', title: 'season 3' }
+      const episode = {
+        asin: 'B08JM77H98',
+        sku: 'PC_8003_840747',
+        title: 'MAG 88 - Dig',
+        content_delivery_type: 'PodcastEpisode',
+        episode_number: '8',
+        issue_date: '2017-12-14',
+        runtime_length_min: 20,
+        relationships: [
+          { ...season, sort: '9' },
+          { ...show, sort: '100' }
+        ]
+      }
+
+      it('keeps books and episodes in a mixed search and uses the show-wide position', async () => {
+        get.resolves({ data: { products: [show, season, episode, { asin, title: 'Book' }] } })
+
+        const results = await audible.search(show.title, null, null, 'us')
+
+        sinon.assert.calledOnce(get)
+        expect(results.map((result) => result.asin)).to.deep.equal([episode.asin, asin])
+        expect(results[0]).to.deep.include({
+          title: episode.title,
+          duration: 20,
+          publishedYear: '2017',
+          author: null,
+          series: [{ series: show.title, sequence: '100' }]
+        })
+      })
+
+      it('uses the episode number when the show has no sort position', async () => {
+        get.resolves({ data: { product: { ...episode, relationships: [show] } } })
+
+        const [result] = await audible.search(episode.asin, null, null, 'us')
+
+        expect(result.asin).to.equal(episode.asin)
+        expect(result.series).to.deep.equal([{ series: show.title, sequence: '8' }])
+        sinon.assert.calledOnce(get)
+      })
+
+      it('matches an episode SKU without requiring a show or season', async () => {
+        get.resolves({ data: { products: [{ ...episode, relationships: [] }] } })
+
+        const [result] = await audible.search(episode.sku + 'US', null, null, 'us')
+
+        expect(get.firstCall.args[1].params.keywords).to.equal(episode.sku)
+        expect(result.asin).to.equal(episode.asin)
+        expect(result.series).to.equal(null)
+      })
+
+      for (const [sku, container] of [
+        ['PD_8001_072749', show],
+        ['PS_8001_210844', season]
+      ]) {
+        it(`recognizes ${sku} but excludes the podcast container by content type`, async () => {
+          get.resolves({ data: { products: [{ ...container, sku }] } })
+
+          expect(await audible.search(sku, null, null, 'us')).to.deep.equal([])
+          sinon.assert.calledOnce(get)
+          expect(get.firstCall.args[1].params.keywords).to.equal(sku)
+        })
+      }
+
+      it('does not use a show ASIN as an episode or fetch its children', async () => {
+        get.resolves({ data: { product: show } })
+
+        expect(await audible.search(show.asin, null, null, 'us')).to.deep.equal([])
+        sinon.assert.calledOnce(get)
+      })
+    })
+
     for (const [input, sku] of [
+      ['OR_ORIG_001880US', 'OR_ORIG_001880'],
+      ['xy_ab12_123456', 'XY_AB12_123456'],
       ['BK_ADKO_007560', 'BK_ADKO_007560'],
       ['BK_ACX0_551750DE', 'BK_ACX0_551750'],
       ['bk_potr_000553br', 'BK_POTR_000553']

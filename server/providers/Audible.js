@@ -19,7 +19,7 @@ const markets = {
 
 // Media includes the title, contributors, cover and basic product attributes
 const productParams = {
-  response_groups: 'media,product_details,product_extended_attrs,rating,series,category_ladders',
+  response_groups: 'media,product_details,product_extended_attrs,rating,series,category_ladders,relationships',
   image_sizes: '3200'
 }
 
@@ -42,7 +42,7 @@ class Audible {
     if (typeof value !== 'string') return null
 
     const normalized = value.trim().toUpperCase()
-    const match = normalized.match(/^(BK_[A-Z0-9]{4}_\d{6})(?:[A-Z]{2})?$/)
+    const match = normalized.match(/^([A-Z]{2}_[A-Z0-9]{4}_\d{6})(?:[A-Z]{2})?$/)
     return match?.[1] || null
   }
 
@@ -110,6 +110,39 @@ class Audible {
   }
 
   /**
+   * @param {Object} product Audible catalog product
+   * @returns {boolean} Whether the product can represent a library item
+   */
+  isMatchableProduct(product) {
+    if (!product?.asin) return false
+
+    return product.content_delivery_type !== 'PodcastParent' && product.content_delivery_type !== 'PodcastSeason'
+  }
+
+  /**
+   * Map podcast episodes to their show and ordinary audiobooks to their catalog series
+   *
+   * @param {Object} product Audible catalog product
+   * @returns {{series: string, sequence: string}[]} Series and positions for the book editor
+   */
+  getSeries(product) {
+    if (product.content_delivery_type === 'PodcastEpisode') {
+      const show = product.relationships?.find((entry) => entry.content_delivery_type === 'PodcastParent' && entry.title)
+      if (show) {
+        const position = show.sort ?? product.episode_number ?? ''
+        return [{ series: show.title, sequence: String(position) }]
+      }
+    }
+
+    return (product.series || [])
+      .filter((entry) => entry.title)
+      .map(({ title, sequence }) => ({
+        series: title,
+        sequence: this.cleanSeriesSequence(title, sequence)
+      }))
+  }
+
+  /**
    * Convert an Audible catalog product to an Audiobookshelf search result
    *
    * @param {Object} item Product from a search or direct ASIN lookup
@@ -129,15 +162,10 @@ class Audible {
       }
     }
 
-    const series = (item.series || [])
-      .filter((entry) => entry.title)
-      .map(({ title, sequence }) => ({
-        series: title,
-        sequence: this.cleanSeriesSequence(title, sequence)
-      }))
-
+    const series = this.getSeries(item)
     const authors = this.getAuthors(item)
     const { language } = item
+    const releaseDate = item.release_date || item.issue_date
 
     return {
       title: item.title,
@@ -146,7 +174,7 @@ class Audible {
       author: authors.map(({ name }) => name).join(', ') || null,
       narrator: item.narrators?.map(({ name }) => name).join(', ') || null,
       publisher: item.publisher_name,
-      publishedYear: item.release_date?.split('-')[0] || null,
+      publishedYear: releaseDate?.split('-')[0] || null,
       description: item.publisher_summary || item.merchandising_summary || null,
       cover: item.product_images?.[3200] || null,
       asin: item.asin,
@@ -183,7 +211,10 @@ class Audible {
       if (!isValidASIN(id)) continue
 
       const data = await this.request(region, `catalog/products/${id}`, productParams, timeout)
-      if (data?.product?.asin) return [this.cleanResult(data.product, region)]
+      if (data?.product?.asin) {
+        if (!this.isMatchableProduct(data.product)) return []
+        return [this.cleanResult(data.product, region)]
+      }
     }
 
     if (!sku && !title && !author) return []
@@ -196,7 +227,7 @@ class Audible {
     }
 
     const data = await this.request(region, 'catalog/products', params, timeout)
-    const products = (data?.products || []).filter((item) => item?.asin)
+    const products = (data?.products || []).filter((item) => this.isMatchableProduct(item))
     const matches = sku ? products.filter((item) => !item.sku || Audible.parseSKU(item.sku) === sku) : products
 
     return matches.map((item) => this.cleanResult(item, region))
