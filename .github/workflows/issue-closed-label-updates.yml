@@ -37,7 +37,8 @@ jobs:
             })
 
             for (const event of timeline) {
-              if (event.event !== 'cross-referenced' || !event.source?.issue?.pull_request) continue
+              // Ignore plain mentions; only closing references like "Fixes #123" qualify.
+              if (event.event !== 'cross-referenced' || !event.will_close_target || !event.source?.issue?.pull_request) continue
 
               // The linked PR can belong to a different repository than this issue.
               const sourceIssue = event.source.issue
@@ -58,9 +59,9 @@ jobs:
               // Only merged PRs within one minute of this closure qualify.
               if (Number.isFinite(mergeTime) && Math.abs(closeTime - mergeTime) <= 60_000) {
                 await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['awaiting release'] })
-                core.info(`Added awaiting release because linked PR #${pull_number} was merged within one minute of this issue closing`)
+                core.info(`Added awaiting release because closing PR #${pull_number} was merged within one minute of this issue closing`)
                 return
               }
             }
 
-            core.info('No linked PR merged within one minute of this issue closing was found')
+            core.info('No closing PR merged within one minute of this issue closing was found')
