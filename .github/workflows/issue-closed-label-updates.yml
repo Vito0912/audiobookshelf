@@ -1,0 +1,66 @@
+name: Update labels when an issue is closed
+
+on:
+  issues:
+    types: [closed]
+
+permissions:
+  issues: write
+  pull-requests: read
+
+jobs:
+  update-labels:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update issue labels
+        uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            const issue_number = context.payload.issue.number
+
+            // Remove these labels for every closed issue, whether or not a PR was involved.
+            for (const name of ['needs-triage', 'approved-for-pr']) {
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number, name })
+              } catch (error) {
+                if (error.status !== 404) throw error
+              }
+            }
+
+            // Paginate the full timeline so older PR references are included.
+            const timeline = await github.paginate(github.rest.issues.listEventsForTimeline, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100
+            })
+
+            for (const event of timeline) {
+              if (event.event !== 'cross-referenced' || !event.source?.issue?.pull_request) continue
+
+              // The linked PR can belong to a different repository than this issue.
+              const sourceIssue = event.source.issue
+              const sourceRepo = sourceIssue.repository_url
+                ? new URL(sourceIssue.repository_url).pathname.split('/').filter(Boolean).slice(-2)
+                : [owner, repo]
+              const [pull_owner, pull_repo] = sourceRepo
+              const pull_number = sourceIssue.number
+              let pull
+              try {
+                pull = (await github.rest.pulls.get({ owner: pull_owner, repo: pull_repo, pull_number })).data
+              } catch (error) {
+                if (error.status === 404) continue
+                throw error
+              }
+              const closeTime = new Date(context.payload.issue.closed_at).getTime()
+              const mergeTime = pull.merged_at ? new Date(pull.merged_at).getTime() : NaN
+              // Only merged PRs within one minute of this closure qualify.
+              if (Number.isFinite(mergeTime) && Math.abs(closeTime - mergeTime) <= 60_000) {
+                await github.rest.issues.addLabels({ owner, repo, issue_number, labels: ['awaiting release'] })
+                core.info(`Added awaiting release because linked PR #${pull_number} was merged within one minute of this issue closing`)
+                return
+              }
+            }
+
+            core.info('No linked PR merged within one minute of this issue closing was found')
