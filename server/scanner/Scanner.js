@@ -1,6 +1,7 @@
 const Logger = require('../Logger')
 const SocketAuthority = require('../SocketAuthority')
 const Database = require('../Database')
+const { saveAuthorMatches } = require('../utils/authorMatches')
 const { getTitleIgnorePrefix } = require('../utils/index')
 
 // Utils
@@ -236,10 +237,14 @@ class Scanner {
       }
     }
 
-    // Add or set author if not set
+    const audibleAuthors = options.provider?.startsWith('audible') ? matchData.authors : null
     let hasAuthorUpdates = false
+
+    // Keep individual credits intact when an author name contains a comma
     if (matchData.author && (!libraryItem.media.authorName || options.overrideDetails)) {
-      if (!Array.isArray(matchData.author)) {
+      if (audibleAuthors?.length) {
+        matchData.author = audibleAuthors.map(({ name }) => name)
+      } else if (!Array.isArray(matchData.author)) {
         matchData.author = matchData.author
           .split(',')
           .map((au) => au.trim())
@@ -292,6 +297,11 @@ class Scanner {
       if (authorIdsRemoved.length) {
         await apiRouterCtx.checkRemoveAuthorsWithNoBooks(authorIdsRemoved)
       }
+    }
+
+    if (audibleAuthors?.length) {
+      const savedAsins = await saveAuthorMatches(libraryItem, matchData.asin, audibleAuthors)
+      hasAuthorUpdates = hasAuthorUpdates || savedAsins
     }
 
     // Add or set series if not set

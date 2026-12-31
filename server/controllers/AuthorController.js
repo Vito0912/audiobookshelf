@@ -354,11 +354,20 @@ class AuthorController {
   async match(req, res) {
     let authorData = null
     const region = req.body.region || 'us'
+
     if (req.body.asin && isValidASIN(req.body.asin.toUpperCase?.())) {
       authorData = await AuthorFinder.findAuthorByASIN(req.body.asin, region)
     } else {
-      authorData = await AuthorFinder.findAuthorByName(req.body.q, region)
+      const query = req.body.q
+      const sameAuthor = !query || (typeof query === 'string' && query.trim().toLowerCase() === req.author.name.trim().toLowerCase())
+
+      if (sameAuthor && isValidASIN(req.author.asin?.toUpperCase())) {
+        authorData = await AuthorFinder.findAuthorByASIN(req.author.asin, region)
+      }
+
+      if (!authorData && query) authorData = await AuthorFinder.findAuthorByName(query, region)
     }
+
     if (!authorData) {
       return res.status(404).send('Author not found')
     }

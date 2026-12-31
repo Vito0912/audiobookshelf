@@ -104,7 +104,20 @@ describe('AuthorController', () => {
   })
 
   describe('match', () => {
-    it('should store the sanitized Audnexus description', async () => {
+    it('uses the saved contributor ASIN for the same name and honors a new query', async () => {
+      const author = await createAuthor()
+      await author.update({ asin: 'B000AQ0842' })
+      const direct = sinon.stub(AuthorFinder, 'findAuthorByASIN').resolves({ asin: author.asin })
+      const byName = sinon.stub(AuthorFinder, 'findAuthorByName').resolves({ asin: 'B000AQ74UI' })
+      const res = { json: sinon.spy() }
+      await AuthorController.match({ author, body: { q: 'test author', region: 'de' } }, res)
+      sinon.assert.calledOnceWithExactly(direct, 'B000AQ0842', 'de')
+      sinon.assert.notCalled(byName)
+      await AuthorController.match({ author, body: { q: 'Different Author' } }, res)
+      sinon.assert.calledOnceWithExactly(byName, 'Different Author', 'us')
+    })
+
+    it('should store the sanitized Audible description', async () => {
       const author = await createAuthor()
       sinon.stub(AuthorFinder, 'findAuthorByASIN').resolves({
         asin: 'B00TEST000',

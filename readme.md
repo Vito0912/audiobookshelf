@@ -31,7 +31,7 @@ Audiobookshelf is a self-hosted audiobook and podcast server.
 - Progressive Web App (PWA)
 - Chromecast support on the web app and android app
 - Fetch metadata and cover art from several sources
-- Chapter editor and chapter lookup (using [Audnexus API](https://audnex.us/))
+- Chapter editor and chapter lookup using Audible
 - Merge your audio files into a single m4b
 - Embed metadata and cover image into your audio files
 - Basic ebook support and ereader

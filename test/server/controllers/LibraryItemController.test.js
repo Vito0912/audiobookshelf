@@ -159,6 +159,24 @@ describe('LibraryItemController', () => {
       expect(series2Exists).to.be.true
     })
 
+    it('saves contributor IDs only after the user applies a specific Audible match', async () => {
+      const SearchController = require('../../../server/controllers/SearchController')
+      const products = [
+        { asin: 'B000000001', authors: [{ name: 'Test Author', asin: 'B000AQ0842' }] },
+        { asin: 'B000000002', authors: [{ name: 'Test Author', asin: 'B000AQ74UI' }] }
+      ]
+      const get = sinon.stub(require('axios').default, 'get').resolves({ data: { products } })
+      const res = { json: sinon.spy() }
+      await SearchController.findBooks({ query: { id: libraryItem1Id, provider: 'audible', title: 'Test Book' } }, res)
+      expect((await Database.authorModel.findByPk(author1Id)).asin).to.equal(null)
+      const libraryItem = await Database.libraryItemModel.getExpandedById(libraryItem1Id)
+      libraryItem.saveMetadataFile = sinon.stub()
+      const metadata = { asin: 'B000000002', authors: libraryItem.media.authors.map(({ name }) => ({ name })) }
+      await LibraryItemController.updateMedia.call(apiRouter, { libraryItem, body: { metadata } }, res)
+      expect((await Database.authorModel.findByPk(author1Id)).asin).to.equal('B000AQ74UI')
+      sinon.assert.calledOnce(get)
+    })
+
     it('should remove authors and series with no books on library item update media', async () => {
       const libraryItem = await Database.libraryItemModel.getExpandedById(libraryItem1Id)
       libraryItem.saveMetadataFile = sinon.stub()

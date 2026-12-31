@@ -51,6 +51,34 @@ describe('Scanner.quickMatchBookBuildUpdatePayload', () => {
     await Database.sequelize.sync({ force: true })
   })
 
+  it('stores ASINs for new author credits without splitting names on commas', async () => {
+    const authors = [{ name: 'Author, Jr.', asin: 'B000AQ0842' }, { name: 'Another Author' }]
+    const match = { author: 'Author, Jr., Another Author', authors }
+    await Scanner.quickMatchBookBuildUpdatePayload(apiRouterCtx, libraryItem, match, { provider: 'audible.br' })
+    expect(book.authors).to.have.length(2)
+    expect((await book.authors[0].reload()).asin).to.equal('B000AQ0842')
+    expect((await book.authors[1].reload()).asin).to.equal(null)
+  })
+
+  it('fills only missing unambiguous ASINs without replacing existing book authors', async () => {
+    for (const name of ['First', 'Second', 'Third']) {
+      const author = await Database.authorModel.create({ name, libraryId: library.id, asin: name === 'First' ? 'B000000001' : null })
+      await Database.bookAuthorModel.create({ authorId: author.id, bookId: book.id })
+      book.authors.push(author)
+    }
+    const authors = [
+      { name: 'Second', asin: 'B000000002' },
+      { name: 'First', asin: 'B000000003' },
+      { name: 'Third', asin: 'B000000004' },
+      { name: 'Third', asin: 'B000000005' }
+    ]
+    const match = { author: 'Second, First, Third', authors }
+    const result = await Scanner.quickMatchBookBuildUpdatePayload(apiRouterCtx, libraryItem, match, { provider: 'audible' })
+    expect(result.hasAuthorUpdates).to.equal(true)
+    const saved = await Promise.all(book.authors.map((author) => author.reload()))
+    expect(saved.map((author) => author.asin)).to.deep.equal(['B000000001', 'B000000002', null])
+  })
+
   it('does not throw when bookSeries link already exists from a concurrent quick match', async () => {
     const series = await Database.seriesModel.create({ name: 'Crescent City', libraryId: library.id })
     await Database.bookSeriesModel.create({ bookId: book.id, seriesId: series.id, sequence: '3' })

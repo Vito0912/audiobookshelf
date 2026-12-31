@@ -6,6 +6,7 @@ const uaParserJs = require('../libs/uaParser')
 const Logger = require('../Logger')
 const SocketAuthority = require('../SocketAuthority')
 const Database = require('../Database')
+const { saveAuthorMatches } = require('../utils/authorMatches')
 
 const zipHelpers = require('../utils/zipHelpers')
 const { reqSupportsWebp, clampPositiveInt, isUUID } = require('../utils/index')
@@ -265,6 +266,12 @@ class LibraryItemController {
         })
         hasUpdates = true
       }
+    }
+
+    const selectedAsin = mediaPayload.metadata?.asin
+    if (req.libraryItem.isBook && selectedAsin && selectedAsin === req.libraryItem.media.asin) {
+      const savedAsins = await saveAuthorMatches(req.libraryItem, selectedAsin)
+      hasUpdates = hasUpdates || savedAsins
     }
 
     if (hasUpdates) {

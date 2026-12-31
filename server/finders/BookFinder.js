@@ -2,7 +2,6 @@ const OpenLibrary = require('../providers/OpenLibrary')
 const GoogleBooks = require('../providers/GoogleBooks')
 const Audible = require('../providers/Audible')
 const iTunes = require('../providers/iTunes')
-const Audnexus = require('../providers/Audnexus')
 const FantLab = require('../providers/FantLab')
 const AudiobookCovers = require('../providers/AudiobookCovers')
 const CustomProviderAdapter = require('../providers/CustomProviderAdapter')
@@ -18,12 +17,11 @@ class BookFinder {
     this.googleBooks = new GoogleBooks()
     this.audible = new Audible()
     this.iTunesApi = new iTunes()
-    this.audnexus = new Audnexus()
     this.fantLab = new FantLab()
     this.audiobookCovers = new AudiobookCovers()
     this.customProviderAdapter = new CustomProviderAdapter()
 
-    this.providers = ['google', 'itunes', 'openlibrary', 'fantlab', 'audiobookcovers', 'audible', 'audible.ca', 'audible.uk', 'audible.au', 'audible.fr', 'audible.de', 'audible.jp', 'audible.it', 'audible.in', 'audible.es']
+    this.providers = ['google', 'itunes', 'openlibrary', 'fantlab', 'audiobookcovers', 'audible', 'audible.ca', 'audible.uk', 'audible.au', 'audible.fr', 'audible.de', 'audible.jp', 'audible.it', 'audible.in', 'audible.es', 'audible.br']
 
     this.verbose = false
   }
@@ -298,15 +296,15 @@ class BookFinder {
   }
 
   static AuthorCandidates = class {
-    constructor(cleanAuthor, audnexus) {
-      this.audnexus = audnexus
+    constructor(cleanAuthor, audible) {
+      this.audible = audible
       this.candidates = new Set()
       this.cleanAuthor = cleanAuthor
       if (cleanAuthor) this.candidates.add(cleanAuthor)
     }
 
     validateAuthor(name, region = '', maxLevenshtein = 2) {
-      return this.audnexus.authorASINsRequest(name, region).then((asins) => {
+      return this.audible.authorASINsRequest(name, region).then((asins) => {
         for (const [i, asin] of asins.entries()) {
           if (i > 10) break
           let cleanName = cleanAuthorForCompares(asin.name)
@@ -337,11 +335,11 @@ class BookFinder {
       return ''
     }
 
-    async getCandidates() {
+    async getCandidates(region = '') {
       var filteredCandidates = []
       var promises = []
       for (const candidate of this.candidates) {
-        promises.push(this.validateAuthor(candidate))
+        promises.push(this.validateAuthor(candidate, region))
       }
       const results = [...new Set(await Promise.all(promises))]
       filteredCandidates = results.filter((author) => author)
@@ -383,6 +381,7 @@ class BookFinder {
       return this.getCustomProviderResults(title, author, isbn, provider)
     }
 
+    if (!title && provider.startsWith('audible')) title = Audible.parseSKU(asin)
     if (!title) return books
 
     // Truncate excessively long inputs to prevent ReDoS attacks
@@ -390,13 +389,14 @@ class BookFinder {
     title = title.substring(0, MAX_INPUT_LENGTH)
     author = author?.substring(0, MAX_INPUT_LENGTH) || author
 
-    const isTitleAsin = isValidASIN(title.toUpperCase())
+    const isSkuSearch = provider.startsWith('audible') && !!(Audible.parseSKU(asin) || Audible.parseSKU(title))
+    const isIdentifierSearch = isSkuSearch || isValidASIN(title.toUpperCase())
 
     let actualTitleQuery = title
     let actualAuthorQuery = author
     books = await this.runSearch(actualTitleQuery, actualAuthorQuery, provider, asin, maxTitleDistance, maxAuthorDistance)
 
-    if (!books.length && maxFuzzySearches > 0) {
+    if (!books.length && !isSkuSearch && maxFuzzySearches > 0) {
       // Normalize title and author
       title = title.trim().toLowerCase()
       author = author?.trim().toLowerCase() || ''
@@ -404,7 +404,7 @@ class BookFinder {
       const cleanAuthor = cleanAuthorForCompares(author)
 
       // Now run up to maxFuzzySearches fuzzy searches
-      let authorCandidates = new BookFinder.AuthorCandidates(cleanAuthor, this.audnexus)
+      let authorCandidates = new BookFinder.AuthorCandidates(cleanAuthor, this.audible)
 
       // Remove underscores and parentheses with their contents, and replace with a separator
       // Use negated character classes to prevent ReDoS vulnerability (input length validated at entry point)
@@ -412,7 +412,8 @@ class BookFinder {
       // Split title into hypen-separated parts
       const titleParts = cleanTitle.split(/ - | -|- /)
       for (const titlePart of titleParts) authorCandidates.add(titlePart)
-      authorCandidates = await authorCandidates.getCandidates()
+      const region = provider.startsWith('audible.') ? provider.split('.').pop() : ''
+      authorCandidates = await authorCandidates.getCandidates(region)
       loop_author: for (const authorCandidate of authorCandidates) {
         let titleCandidates = new BookFinder.TitleCandidates(authorCandidate)
         for (const titlePart of titleParts) titleCandidates.add(titlePart)
@@ -434,7 +435,7 @@ class BookFinder {
 
       books.forEach((book) => {
         if (typeof book !== 'object' || !isAudibleProvider) return
-        book.matchConfidence = this.calculateMatchConfidence(book, libraryItemDurationMinutes, actualTitleQuery, actualAuthorQuery, isTitleAsin)
+        book.matchConfidence = this.calculateMatchConfidence(book, libraryItemDurationMinutes, actualTitleQuery, actualAuthorQuery, isIdentifierSearch)
       })
 
       if (isAudibleProvider && libraryItemDurationMinutes) {
@@ -456,12 +457,12 @@ class BookFinder {
    * @param {number|null} libraryItemDurationMinutes - Duration of library item in minutes
    * @param {string} actualTitleQuery - Actual title query
    * @param {string} actualAuthorQuery - Actual author query
-   * @param {boolean} isTitleAsin - Whether the title is an ASIN
+   * @param {boolean} isIdentifierSearch - Whether the search used an ASIN or SKU
    * @returns {number|null} - Match confidence score or null if not applicable
    */
-  calculateMatchConfidence(book, libraryItemDurationMinutes, actualTitleQuery, actualAuthorQuery, isTitleAsin) {
-    // ASIN results are always a match
-    if (isTitleAsin) return 1.0
+  calculateMatchConfidence(book, libraryItemDurationMinutes, actualTitleQuery, actualAuthorQuery, isIdentifierSearch) {
+    // Identifier results are always a match
+    if (isIdentifierSearch) return 1.0
 
     let durationScore
     if (libraryItemDurationMinutes && typeof book.duration === 'number') {
@@ -640,7 +641,7 @@ class BookFinder {
   }
 
   findChapters(asin, region) {
-    return this.audnexus.getChaptersByASIN(asin, region)
+    return this.audible.getChaptersByASIN(asin, region)
   }
 }
 module.exports = new BookFinder()

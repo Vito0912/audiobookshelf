@@ -4,6 +4,7 @@ const BookFinder = require('../finders/BookFinder')
 const PodcastFinder = require('../finders/PodcastFinder')
 const AuthorFinder = require('../finders/AuthorFinder')
 const Database = require('../Database')
+const { rememberAuthorMatches } = require('../utils/authorMatches')
 const { isValidASIN, getQueryParamAsString, ValidationError, NotFoundError } = require('../utils')
 
 // Provider name mappings for display purposes
@@ -25,7 +26,7 @@ const providerMap = {
   'audible.it': 'Audible.it',
   'audible.in': 'Audible.in',
   'audible.es': 'Audible.es',
-  audnexus: 'Audnexus'
+  'audible.br': 'Audible.com.br'
 }
 
 /**
@@ -94,6 +95,7 @@ class SearchController {
       const libraryItem = id ? await SearchController.fetchLibraryItem(id) : null
 
       const results = await BookFinder.search(libraryItem, provider, title, author)
+      if (libraryItem && provider.startsWith('audible')) rememberAuthorMatches(libraryItem.id, results)
       res.json(results)
     } catch (error) {
       Logger.error(`[SearchController] findBooks: ${error.message}`)
@@ -166,7 +168,8 @@ class SearchController {
     try {
       const query = getQueryParamAsString(req.query, 'q', '', true)
 
-      const author = await AuthorFinder.findAuthorByName(query)
+      const region = getQueryParamAsString(req.query, 'region', 'us').toLowerCase()
+      const author = await AuthorFinder.findAuthorByName(query, region)
       res.json(author)
     } catch (error) {
       Logger.error(`[SearchController] findAuthor: ${error.message}`)
