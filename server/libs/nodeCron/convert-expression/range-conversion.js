@@ -11,6 +11,11 @@ module.exports = ( () => {
             first = parseInt(end);
         }
 
+        // The widest cron field is 0-59, so a larger range is invalid and must not be expanded
+        if(last - first > 59){
+            throw new Error(`${text} is an invalid range`);
+        }
+
         for(let i = first; i <= last; i++) {
             numbers.push(i);
         }
