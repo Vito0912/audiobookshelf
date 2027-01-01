@@ -745,7 +745,7 @@ class LibraryItemController {
    */
   async batchGet(req, res) {
     const libraryItemIds = req.body.libraryItemIds || []
-    if (!libraryItemIds.length) {
+    if (!Array.isArray(libraryItemIds) || !libraryItemIds.length || libraryItemIds.some((id) => typeof id !== 'string')) {
       return res.status(403).send('Invalid payload')
     }
     const libraryItems = await Database.libraryItemModel.findAllExpandedWhere({

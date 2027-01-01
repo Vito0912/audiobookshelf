@@ -56,7 +56,7 @@ class PlaybackSessionManager {
     const deviceInfo = new DeviceInfo()
     deviceInfo.setData(ip, ua, clientDeviceInfo, serverVersion, req.user?.id)
 
-    if (clientDeviceInfo?.deviceId) {
+    if (typeof clientDeviceInfo?.deviceId === 'string') {
       const existingDevice = await Database.deviceModel.getOldDeviceByDeviceId(clientDeviceInfo.deviceId)
       if (existingDevice) {
         if (existingDevice.update(deviceInfo)) {
@@ -103,11 +103,11 @@ class PlaybackSessionManager {
   async syncLocalSessionsRequest(req, res) {
     const deviceInfo = await this.getDeviceInfo(req, req.body?.deviceInfo)
     const user = req.user
-    const sessions = req.body.sessions || []
+    const sessions = Array.isArray(req.body.sessions) ? req.body.sessions : []
 
     const syncResults = []
     for (const sessionJson of sessions) {
-      Logger.info(`[PlaybackSessionManager] Syncing local session "${sessionJson.displayTitle}" (${sessionJson.id}) (updatedAt: ${sessionJson.updatedAt})`)
+      Logger.info(`[PlaybackSessionManager] Syncing local session "${sessionJson?.displayTitle}" (${sessionJson?.id}) (updatedAt: ${sessionJson?.updatedAt})`)
       const result = await this.syncLocalSession(user, sessionJson, deviceInfo)
       syncResults.push(result)
     }
@@ -125,8 +125,15 @@ class PlaybackSessionManager {
    * @returns
    */
   async syncLocalSession(user, sessionJson, deviceInfo) {
+    if (!sessionJson || typeof sessionJson !== 'object') {
+      return {
+        success: false,
+        error: 'Invalid session'
+      }
+    }
+
     // TODO: Combine libraryItem query with library query
-    const libraryItem = await Database.libraryItemModel.getExpandedById(sessionJson.libraryItemId)
+    const libraryItem = typeof sessionJson.libraryItemId === 'string' ? await Database.libraryItemModel.getExpandedById(sessionJson.libraryItemId) : null
     const episode = sessionJson.episodeId && libraryItem && libraryItem.isPodcast ? libraryItem.media.podcastEpisodes.find((pe) => pe.id === sessionJson.episodeId) : null
     if (!libraryItem || (libraryItem.isPodcast && !episode)) {
       Logger.error(`[PlaybackSessionManager] syncLocalSession: Media item not found for session "${sessionJson.displayTitle}" (${sessionJson.id})`)
@@ -160,7 +167,7 @@ class PlaybackSessionManager {
     sessionJson.serverVersion = serverVersion
 
     // TODO: Temp update local playback session id to uuidv4 & library item/book/episode ids
-    if (sessionJson.id?.startsWith('play_local_')) {
+    if (typeof sessionJson.id === 'string' && sessionJson.id.startsWith('play_local_')) {
       if (!this.oldPlaybackSessionMap[sessionJson.id]) {
         const newSessionId = uuidv4()
         this.oldPlaybackSessionMap[sessionJson.id] = newSessionId

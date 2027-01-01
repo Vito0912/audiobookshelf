@@ -41,13 +41,16 @@ class PlaylistController {
       Logger.warn(`[PlaylistController] User "${req.user.username}" attempted to create playlist in inaccessible library ${reqBody.libraryId}`)
       return res.sendStatus(403)
     }
+    if (reqBody.items && !Array.isArray(reqBody.items)) {
+      return res.status(400).send('Invalid playlist items')
+    }
     const requestedItems = reqBody.items || []
-    const isPodcast = requestedItems.some((i) => i.episodeId)
+    const isPodcast = requestedItems.some((i) => i?.episodeId)
     const libraryItemIds = new Set()
     const seenItemKeys = new Set()
     const items = []
     for (const item of requestedItems) {
-      if (!item.libraryItemId || typeof item.libraryItemId !== 'string') {
+      if (!item?.libraryItemId || typeof item.libraryItemId !== 'string') {
         return res.status(400).send('Invalid playlist item')
       }
       if (isPodcast && (!item.episodeId || typeof item.episodeId !== 'string')) {

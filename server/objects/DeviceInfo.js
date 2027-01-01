@@ -84,7 +84,7 @@ class DeviceInfo {
   setData(ip, ua, clientDeviceInfo, serverVersion, userId) {
     this.id = uuidv4()
     this.userId = userId
-    this.deviceId = clientDeviceInfo?.deviceId || this.id
+    this.deviceId = typeof clientDeviceInfo?.deviceId === 'string' ? clientDeviceInfo.deviceId : this.id
     this.ipAddress = ip || null
 
     this.browserName = ua?.browser.name || null

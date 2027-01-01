@@ -717,6 +717,12 @@ class User extends Model {
     let mediaProgress = null
     let mediaItemId = null
     let podcastId = null
+    if (!progressPayload || typeof progressPayload !== 'object' || (progressPayload.ebookLocation != null && typeof progressPayload.ebookLocation !== 'string')) {
+      return {
+        error: 'Invalid progress payload',
+        statusCode: 400
+      }
+    }
     if (progressPayload.episodeId) {
       const podcastEpisode = await this.sequelize.models.podcastEpisode.findByPk(progressPayload.episodeId, {
         attributes: ['id', 'podcastId'],
